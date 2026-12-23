@@ -52,6 +52,7 @@ struct AssistantCallbacks {
     std::function<uint64_t(uint32_t hold_id)> played_hold_frames_48k;
     std::function<uint64_t()> total_hold_written_48k;
     std::function<bool()> is_alarm_ringing;
+    std::function<size_t()> active_timer_count;
     std::function<void()> play_wake_chime;
     std::function<void()> play_quick_chime;
     std::function<void()> play_error_chime;

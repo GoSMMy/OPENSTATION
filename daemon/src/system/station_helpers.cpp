@@ -410,10 +410,10 @@ bool schedule_daemon_restart(int delay_ms) {
     char sh_cmd[640];
     snprintf(sh_cmd, sizeof(sh_cmd),
              "sleep %.2f; kill -TERM %ld 2>/dev/null; "
-             "i=0; while kill -0 %ld 2>/dev/null && [ $i -lt 30 ]; do sleep 0.2; i=$((i+1)); done; "
+             "i=0; while kill -0 %ld 2>/dev/null && [ $i -lt 15 ]; do sleep 0.2; i=$((i+1)); done; "
              "kill -KILL %ld 2>/dev/null; killall -9 openstationd 2>/dev/null || true; sleep 0.3; "
              "LD_LIBRARY_PATH=/data/local/openstation/lib:/vendor/lib64:/system/lib64 "
-             "/data/local/openstation/openstationd --daemon </dev/null >/data/local/openstation/boot.log 2>&1",
+             "/data/local/openstation/openstationd --daemon </dev/null >>/data/local/openstation/boot.log 2>&1",
              delay_sec, pid_l, pid_l, pid_l);
     return spawn_detached({"/system/bin/sh", "-c", sh_cmd});
 }

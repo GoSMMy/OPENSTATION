@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config.hpp"
+#include "platform/device_profile.hpp"
 #include <cstdint>
 #include <string>
 
@@ -71,7 +72,7 @@ using Hash = std::string (*)(const void*, size_t);
 inline Value backup(const DaemonConfig& cfg, const std::string& version, Hash hash) {
     Value file = Value::make_obj();
     file["format"] = Value::make_str("openstation-max-settings-v1");
-    file["device"] = Value::make_str("yandexstation_2");
+    file["device"] = Value::make_str(platform::current_profile().ota_device);
     file["firmware"] = Value::make_str(version);
     file["settings"] = preferences(cfg);
     const auto body = file["settings"].dump(-1);
@@ -85,7 +86,7 @@ inline bool restore(const Value& file, DaemonConfig& candidate, Hash hash) {
     const auto* data = file.get("settings");
     const auto* sum = file.get("sha256");
     if (!fmt || fmt->as_str() != "openstation-max-settings-v1" ||
-        !device || device->as_str() != "yandexstation_2" || !data || !data->is_obj() ||
+        !device || !platform::is_manifest_device_allowed(device->as_str()) || !data || !data->is_obj() ||
         !sum || sum->as_str().size() != 64) return false;
     const auto body = data->dump(-1);
     if (hash(body.data(), body.size()) != sum->as_str()) return false;

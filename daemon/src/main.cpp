@@ -67,6 +67,7 @@
 #include "system/station_helpers.hpp"
 #include "system/tv_app_control.hpp"
 #include "utils/json_min.hpp"
+#include "platform/device_profile.hpp"
 #include "utils/logger.hpp"
 #include "utils/daemon_instance_lock.hpp"
 #include "web/http_ws_server.hpp"
@@ -108,7 +109,7 @@
 
 namespace {
 
-constexpr const char* kFirmwareVersion = "2.0.28";
+constexpr const char* kFirmwareVersion = "2.0.29";
 constexpr const char* kBtExplicitOffPath = "/data/local/openstation/.bt_explicit_off";
 constexpr const char* kPostOtaWizardPath = "/data/local/openstation/post_ota_wizard.ver";
 constexpr const char* kLastBootedFwPath = "/data/local/openstation/.last_booted_fw_ver";
@@ -1521,10 +1522,20 @@ int main(int argc, char** argv) {
             }
             // Different Station Max SDK 28 builds shift IAudioService$Stub codes:
             // on YNDX-00053/rev5 setWiredDeviceConnectionState=50 (52 is A2DP),
-            // whereas on 2875769476 tx 50 returns a Binder object ('Object #0') and
-            // setWiredDeviceConnectionState=52. Only fall back to 52 when tx 50
-            // proves it is not a void method by returning a Binder object handle.
+            // whereas on 2875769476 (and other builds returning 'sb*' / 'sh*' Binder parcels)
+            // tx 50 returns a Binder object ('Object #0', '73622a85'='sb*', '73682a85'='sh*')
+            // and setWiredDeviceConnectionState=52.
             static int cached_hdmi_tx = 50;
+            static std::string last_hdmi_err;
+            static int64_t last_hdmi_err_log_ms = 0;
+            auto is_binder_object_reply = [](const std::string& out) -> bool {
+                return out.find("Object #0") != std::string::npos ||
+                       out.find("73622a85") != std::string::npos || // BINDER_TYPE_BINDER ('sb*')
+                       out.find("73682a85") != std::string::npos || // BINDER_TYPE_HANDLE ('sh*')
+                       out.find("73662a85") != std::string::npos || // BINDER_TYPE_FD ('fd*')
+                       out.find("*bs") != std::string::npos ||
+                       out.find("*hs") != std::string::npos;
+            };
             auto call_wired_tx = [&](int tx) {
                 return run_argv_with_timeout({
                     "/system/bin/service", "call", "audio", std::to_string(tx),
@@ -1536,7 +1547,7 @@ int main(int argc, char** argv) {
             bool ok = !result.timed_out && result.exit_code == 0 &&
                       result.output.find("Parcel(00000000") != std::string::npos;
             if (!ok && !g_stop.load() && cached_hdmi_tx == 50 &&
-                result.output.find("Object #0") != std::string::npos) {
+                is_binder_object_reply(result.output)) {
                 ShellResult alt = call_wired_tx(52);
                 if (!alt.timed_out && alt.exit_code == 0 &&
                     alt.output.find("Parcel(00000000") != std::string::npos) {
@@ -1548,15 +1559,28 @@ int main(int argc, char** argv) {
             }
             hdmi_policy_failed.store(!ok);
             if (ok) {
+                last_hdmi_err.clear();
+                last_hdmi_err_log_ms = 0;
                 hdmi_policy_state.store(enabled ? 1 : 0);
                 hdmi_volume_worker.reset_cache();
                 LOGI("Audio", "Android AudioPolicy HDMI out (0x400) -> %s", enabled ? "connected" : "disconnected");
             } else if (result.output.find("does not exist") != std::string::npos) {
                 // Early boot: AudioService is not registered yet; the worker simply retries.
-                LOGI("Audio", "Android audio service not ready yet; HDMI route will be retried");
+                const int64_t now_ms = steady_ms_now();
+                if (last_hdmi_err != "no_service" || now_ms - last_hdmi_err_log_ms >= 60000) {
+                    last_hdmi_err = "no_service";
+                    last_hdmi_err_log_ms = now_ms;
+                    LOGI("Audio", "Android audio service not ready yet; HDMI route will be retried");
+                }
             } else {
-                LOGW("Audio", "Android HDMI routing failed (rc=%d): %s",
-                     result.exit_code, result.output.c_str());
+                // Throttle repeated identical failures so /api/logs (150 lines) is never flooded.
+                const int64_t now_ms = steady_ms_now();
+                if (result.output != last_hdmi_err || now_ms - last_hdmi_err_log_ms >= 60000) {
+                    last_hdmi_err = result.output;
+                    last_hdmi_err_log_ms = now_ms;
+                    LOGW("Audio", "Android HDMI routing failed (rc=%d, tx=%d): %s",
+                         result.exit_code, cached_hdmi_tx, result.output.c_str());
+                }
             }
             return ok;
         },
@@ -3889,6 +3913,9 @@ int main(int argc, char** argv) {
         std::lock_guard<std::mutex> lk(alarm_mu);
         return alarm_ringing;
     };
+    acb.active_timer_count = [&]() -> size_t {
+        return timers.active_count();
+    };
     acb.play_wake_chime = [&]() {
         bool ringing = false;
         {
@@ -5747,7 +5774,7 @@ int main(int argc, char** argv) {
                 c = cfg;
             }
             res["ok"] = Value::make_bool(true);
-            res["device"] = Value::make_str("Yandex Station Max (yandexstation_2 / S905X2)");
+            res["device"] = Value::make_str(platform::current_profile().display_name);
             res["hostname"] = Value::make_str(c.device_hostname);
             res["ip"] = Value::make_str(MdnsResponder::detect_local_ipv4());
             auto daemon_up = std::chrono::duration_cast<std::chrono::seconds>(
@@ -5978,11 +6005,11 @@ int main(int argc, char** argv) {
             }
             if (act == "restart_daemon") {
                 leds.trigger_task_icon("terminal", 72, 240, 165, 4500);
-                bool spawned = schedule_daemon_restart(4800);
+                bool spawned = schedule_daemon_restart(1800);
                 res["ok"] = Value::make_bool(spawned);
                 res["action"] = Value::make_str(act);
                 if (spawned) {
-                    res["delayMs"] = Value::make_int(4800);
+                    res["delayMs"] = Value::make_int(1800);
                     res["message"] = Value::make_str(
                         "Перезапуск openstationd запланирован. Кратко подтверди пользователю, что демон перезагружается.");
                     res["stopSession"] = Value::make_bool(true);
@@ -8339,7 +8366,7 @@ fi
         root["uptimeSec"] = Value::make_int(up);
         root["firmwareVersion"] = Value::make_str(kFirmwareVersion);
         root["autonomous"] = Value::make_bool(true);
-        root["device"] = Value::make_str("Yandex Station Max (yandexstation_2 / S905X2)");
+        root["device"] = Value::make_str(platform::current_profile().display_name);
         {
             std::lock_guard<std::mutex> lk(dns_mu);
             root["privateDnsMode"] = Value::make_str(private_dns_mode_cache);
@@ -8523,6 +8550,54 @@ fi
         if (action == "wake" || action == "wakeup") {
             apply_power_sleep_mode(false, true, true);
             return true;
+        }
+        if (action == "vol_up" || action == "vol_down") {
+            const bool up = (action == "vol_up");
+            const int max_steps = std::max(1, android_vol_max.load());
+            const int delta_pct = std::max(1, (100 + max_steps / 2) / max_steps);
+            const int cur = volume_osd_pct.load();
+            if (cur > 0) pre_mute_volume_pct.store(cur);
+            step_android_volume_pct(up ? delta_pct : -delta_pct, true);
+            return true;
+        }
+        if (action == "mute") {
+            const int cur = volume_osd_pct.load();
+            if (cur > 0) {
+                pre_mute_volume_pct.store(cur);
+                set_android_volume_pct(0, true);
+            } else {
+                set_android_volume_pct(std::clamp(pre_mute_volume_pct.load(), 2, 100), true);
+            }
+            return true;
+        }
+        if (action == "next" || action == "prev" || action == "play_pause") {
+            const std::string mact = (action == "play_pause") ? "toggle" : action;
+            bool is_paused = false;
+            {
+                std::lock_guard<std::mutex> lk(music_mu);
+                is_paused = music_state.paused;
+            }
+            auto args = json::Value::make_obj();
+            args["action"] = json::Value::make_str(mact == "toggle" ? (is_paused ? "play" : "pause") : mact);
+            auto mr = music_router.execute(args, &g_stop);
+            if (music::success(mr)) {
+                if (music::str(mr, "service") == "spotify") sync_spotify_led_and_launcher(true);
+                return true;
+            }
+            bool ext_active = false;
+            std::string ext_pkg;
+            bool ext_paused = false;
+            {
+                std::lock_guard<std::mutex> lk(ext_media_mu);
+                ext_active = ext_media_state.snap.playing || ext_media_state.snap.buffering || ext_media_state.snap.paused;
+                ext_paused = ext_media_state.snap.paused;
+                ext_pkg = ext_media_state.snap.package;
+            }
+            if (ext_active && !ext_pkg.empty()) {
+                const std::string eact = (mact == "toggle") ? (ext_paused ? "play" : "pause") : mact;
+                auto er = dispatch_external_media_command(eact, ext_pkg);
+                if (music::success(er)) return true;
+            }
         }
         return uinput.send_android_action(action);
     };
@@ -9228,6 +9303,9 @@ fi
                     c = cfg;
                     const std::string prev_name = cfg.assistant.name;
                     const std::string prev_kws = cfg.assistant.kws_keywords;
+                    const std::string prev_loc_city = cfg.location.city;
+                    const bool prev_loc_auto = cfg.location.auto_detect;
+                    const auto* loc_v = v.get("location");
                     const auto* au = v.get("audio");
                     const auto* mute = au ? au->get("micMuted") : nullptr;
                     if (mute && mute->is_bool()) {
@@ -9235,6 +9313,29 @@ fi
                             return HttpResponse::json("{\"error\":\"Сначала отпустите кнопку отключения микрофона на станции\"}", 409);
                     }
                     c.from_json(v);
+                    if (loc_v && loc_v->is_obj()) {
+                        const bool coords_sent = loc_v->get("lat") || loc_v->get("lon");
+                        if (!coords_sent && c.location.city != prev_loc_city) {
+                            // Keep coordinates consistent with the new city (avoid stale VPN coords).
+                            c.location.lat = 0.0;
+                            c.location.lon = 0.0;
+                            if (!c.location.city.empty()) {
+                                c.location.resolved_city = c.location.city;
+                                c.location.resolved_country.clear();
+                                c.location.resolved_epoch = 0;
+                            } else {
+                                c.location.resolved_city.clear();
+                                c.location.resolved_country.clear();
+                                c.location.resolved_epoch = 0;
+                            }
+                        } else if (!coords_sent && !prev_loc_auto && c.location.auto_detect && c.location.city.empty()) {
+                            c.location.lat = 0.0;
+                            c.location.lon = 0.0;
+                            c.location.resolved_city.clear();
+                            c.location.resolved_country.clear();
+                            c.location.resolved_epoch = 0;
+                        }
+                    }
                     assistant_name_changed = c.assistant.name != prev_name;
                     if (c.audio.capture_mode != cfg.audio.capture_mode)
                         LOGI("Config", "Capture mode changed: %s -> %s", cfg.audio.capture_mode.c_str(), c.audio.capture_mode.c_str());

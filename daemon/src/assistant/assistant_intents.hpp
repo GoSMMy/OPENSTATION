@@ -178,11 +178,38 @@ inline bool switch_off(std::string_view verb) {
 // A spoken noun disambiguates overlapping timer/alarm IDs. Stop is
 // limited to the currently ringing signal.
 inline AlertRequest alert_request(const std::string& speech, const std::string& target,
-                                  bool stop, std::string_view wake_name = {}) {
+                                  bool stop, std::string_view wake_name = {},
+                                  size_t active_timers = 0) {
     AlertRequest out;
     auto& q = out.target;
     q = alarm_utf8_lower(alarm_trim_copy(target));
-    const auto request = detail::direct_request(speech, wake_name);
+    auto strip_edge_words = [](std::string s) {
+        auto trim_ws = [](std::string& x) {
+            while (!x.empty() && (x.front() == ' ' || x.front() == '\t')) x.erase(x.begin());
+            while (!x.empty() && (x.back() == ' ' || x.back() == '\t')) x.pop_back();
+        };
+        trim_ws(s);
+        bool changed = true;
+        while (changed && !s.empty()) {
+            changed = false;
+            for (std::string_view p : {"давай ", "да ", "ага ", "ну ", "ладно ", "хорошо ", "окей ", "ок "}) {
+                if (s.size() > p.size() && s.compare(0, p.size(), p) == 0) {
+                    s.erase(0, p.size());
+                    trim_ws(s);
+                    changed = true;
+                }
+            }
+            for (std::string_view p : {" пожалуйста", " плиз", " пж", " давай", " уже", " ладно"}) {
+                if (s.size() > p.size() && s.compare(s.size() - p.size(), p.size(), p) == 0) {
+                    s.erase(s.size() - p.size());
+                    trim_ws(s);
+                    changed = true;
+                }
+            }
+        }
+        return s;
+    };
+    const auto request = strip_edge_words(detail::direct_request(speech, wake_name));
     const auto text = " " + request + " ";
     const auto word = [&](const std::string& w) { return text.find(" "+w+" ") != std::string::npos; };
     const bool alarm = word("будильник") || word("будильники") || word("будильника") ||
@@ -192,26 +219,32 @@ inline AlertRequest alert_request(const std::string& speech, const std::string& 
     const bool alarm_arg = q == "alarm" || q == "будильник" || q == "все будильники" || !alert_time(q).empty();
     const bool timer_arg = q == "timer" || q == "таймер" || q == "все таймеры";
     const auto cancel_verb = [](std::string_view verb) {
-        return detail::intent_in(verb, {"отмени", "отменить", "отмените", "сними", "удали", "удалить",
-            "удалите", "сбрось", "убери", "очисти", "останови", "отключи", "выключи",
+        return detail::intent_in(verb, {"отмени", "отменим", "отменить", "отмените", "сними", "снимем",
+            "удали", "удалим", "удалить", "удалите", "сбрось", "сбросим", "убери", "уберём", "уберем",
+            "очисти", "останови", "отключи", "отключим", "выключи", "выключим",
             "отключить", "выключить", "выруби", "cancel", "delete", "remove", "clear"});
     };
     const std::string_view words(request);
     const bool cancel = cancel_verb(words.substr(0, words.find(' '))) ||
                         cancel_verb(words.substr(words.rfind(' ') + 1));
+    const bool sole_timer_pronoun = (!stop && active_timers == 1 && !alarm && !alarm_arg &&
+                                     (cancel || word("его") || word("ее") || word("её") ||
+                                      word("этот") || word("текущий") || word("единственный")));
     if ((alarm && timer) || (timer && alarm_arg) || (alarm && timer_arg) ||
         speech.find('?') != std::string::npos || (!speech.empty() && request.empty()) ||
         word("не") || word("зачем") || word("почему") || word("как") || word("если") ||
         word("кроме") || word("ли") || word("когда") || word("только") || word("кто") ||
         word("который") || word("что") || word("покажи") || word("скажи") ||
         word("do") || word("not") || word("except") ||
-        (!stop && (!cancel || (!timer && !alarm)))) {
+        (!stop && (!cancel || (!timer && !alarm && !sole_timer_pronoun)))) {
         out.valid = false;
         return out;
     }
     out.kind = alarm || alarm_arg ? AlarmTarget::Alarm :
-               timer || timer_arg || !stop ? AlarmTarget::Timer : AlarmTarget::Any;
-    if (q == "alarm" || q == "будильник" || q == "timer" || q == "таймер") q.clear();
+               timer || timer_arg || sole_timer_pronoun || !stop ? AlarmTarget::Timer : AlarmTarget::Any;
+    if (q == "alarm" || q == "будильник" || q == "timer" || q == "таймер" ||
+        q == "его" || q == "её" || q == "ее" || q == "этот" || q == "текущий" ||
+        q == "единственный" || q == "последний" || q == "this" || q == "it") q.clear();
     if (stop && !request.empty() && !alarm && !timer &&
         !detail::intent_in(request, {"стоп", "останови", "хватит", "выключи", "отключи", "замолчи",
                                     "выключи сигнал", "отключи сигнал", "останови звонок", "выключи звонок",
@@ -227,10 +260,12 @@ inline AlertRequest alert_request(const std::string& speech, const std::string& 
     } else if (!stop) {
         if (word("все") || word("всех") || word("all")) out.valid = false;
         // An omitted target would delete the most recent timer or the
-        // only enabled alarm. Allow that fallback only for a generic request.
+        // only enabled alarm. Allow that fallback for a generic request or
+        // when there is strictly one active timer and the user refers to it.
         const bool generic = cancel_verb(detail::request_verb(request,
             {"последний таймер", "мой таймер", "таймер", "мой будильник", "будильник",
-             "last timer", "the timer", "the alarm", "timer", "alarm"}));
+             "last timer", "the timer", "the alarm", "timer", "alarm"})) ||
+            (sole_timer_pronoun && q.empty());
         if (generic != q.empty()) out.valid = false;
         // A clock explicitly present in the transcript wins over a conflicting
         // inferred time, label or ID. Ask rather than deleting the wrong entry.

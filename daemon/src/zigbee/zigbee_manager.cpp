@@ -1,5 +1,6 @@
 #include "zigbee/zigbee_manager.hpp"
 #include "zigbee/zigbee_probe_policy.hpp"
+#include "platform/device_profile.hpp"
 #include "utils/logger.hpp"
 #include "utils/text.hpp"
 
@@ -138,6 +139,10 @@ void ZigbeeManager::start(const ZigbeeConfig& cfg, ZigbeeCallbacks cb) {
         cfg_ = cfg;
     }
     cb_ = std::move(cb);
+
+    if (platform::current_profile().prefer_zigbee_zbhci) {
+        transport_.store(TransportMode::Zbhci);
+    }
 
     const auto probe = zigbee::probe_zigbee_hardware(zigbee::ZigbeeProbePaths{}, &insmod_tried_);
     {
@@ -399,7 +404,11 @@ void ZigbeeManager::worker_loop() {
 
     while (running_.load()) {
         if (!hw_present_.load()) {
-            const auto probe = zigbee::probe_zigbee_hardware(zigbee::ZigbeeProbePaths{}, &insmod_tried_);
+            if (platform::current_profile().prefer_zigbee_zbhci) {
+        transport_.store(TransportMode::Zbhci);
+    }
+
+    const auto probe = zigbee::probe_zigbee_hardware(zigbee::ZigbeeProbePaths{}, &insmod_tried_);
             bool should_emit = false;
             {
                 std::lock_guard<std::mutex> lk(state_mu_);

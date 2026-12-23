@@ -6,7 +6,9 @@
 #include "hw/stock_vqe.hpp"
 #include "utils/logger.hpp"
 
+#if defined(__ANDROID__)
 #include <aaudio/AAudio.h>
+#endif
 #include <algorithm>
 #include <cctype>
 #include <cerrno>

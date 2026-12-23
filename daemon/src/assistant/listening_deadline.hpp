@@ -47,7 +47,9 @@ inline bool listening_deadline_expired(std::chrono::steady_clock::duration idle,
     // station listening and ducking music for 18-30 s after a reply finishes.
     int unconfirmed_sec = had_interaction ? std::min(10, std::max(5, wait_sec + 2))
                                           : std::max(12, wait_sec * 2);
-    if (user_speaking) {
+    if (had_interaction && wait_sec <= 1) {
+        unconfirmed_sec = user_speaking ? 4 : 2;
+    } else if (user_speaking) {
         unconfirmed_sec = had_interaction ? std::min(12, std::max(unconfirmed_sec, wait_sec + 4))
                                           : std::max(unconfirmed_sec, 20);
     }
@@ -79,8 +81,12 @@ inline bool listening_deadline_expired_with_speech_grace(
     int64_t extra_grace_ms = 1500,
     bool finishing = false) {
     if (finishing) idle = std::chrono::steady_clock::duration::zero();
-    if (follow_up_sec > 0 && since_recent_voice_ms >= 0 && since_recent_voice_ms <= 1500) {
-        const auto granted = std::chrono::milliseconds(std::clamp<int64_t>(extra_grace_ms, 0, 2000));
+    // Do not inflate a 1-second follow-up setting into ~3-4 seconds with a fixed 1.5s grace.
+    const int64_t scaled_grace = (had_interaction && follow_up_sec <= 1) ? 0
+        : (had_interaction && follow_up_sec == 2) ? std::min<int64_t>(extra_grace_ms, 500)
+        : extra_grace_ms;
+    if (follow_up_sec > 0 && scaled_grace > 0 && since_recent_voice_ms >= 0 && since_recent_voice_ms <= 1500) {
+        const auto granted = std::chrono::milliseconds(std::clamp<int64_t>(scaled_grace, 0, 2000));
         idle = (idle > granted) ? (idle - granted) : std::chrono::steady_clock::duration::zero();
     }
     return listening_deadline_expired(idle, unconfirmed, follow_up_sec, had_interaction, user_speaking);

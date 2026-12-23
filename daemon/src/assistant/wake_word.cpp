@@ -420,6 +420,8 @@ void WakeWordEngine::worker_loop() {
         std::string action;
         bool require_s_onset = false;
         int max_frames = 26;
+        int min_gap = 5;
+        bool allow_sibilant_only = false;
         int64_t cooldown_ms = 1500;
         int frames_left = 0;
         void clear() { action.clear(); frames_left = 0; }
@@ -573,6 +575,7 @@ void WakeWordEngine::worker_loop() {
                 add_music_kw("тише", ":1.45 #0.11 @music_quieter");
                 add_music_kw("потише", ":1.35 #0.11 @music_quieter");
                 add_music_kw("сделай тише", ":1.25 #0.12 @music_quieter");
+                add_music_kw("сделай потише", ":1.25 #0.12 @music_quieter");
                 if (tokenizer.has_token("\xE2\x96\x81\xD1\x82") && tokenizer.has_token("\xD0\xB8") &&
                     tokenizer.has_token("\xD1\x88") && tokenizer.has_token("\xD0\xB5")) {
                     music_keywords += "\xE2\x96\x81\xD1\x82 \xD0\xB8 \xD1\x88 \xD0\xB5 :1.45 #0.11 @music_quieter\n";
@@ -1148,7 +1151,8 @@ void WakeWordEngine::worker_loop() {
                     pending_music.clear();
                 } else if (now_ms - keyword_cooldown.name_ms >= 2400 &&
                            now_ms - last_music_ms >= pending_music.cooldown_ms &&
-                           address.isolated_music_word(pending_music.require_s_onset, pending_music.max_frames)) {
+                           address.isolated_music_word(pending_music.require_s_onset, pending_music.max_frames,
+                                                       pending_music.min_gap, pending_music.allow_sibilant_only)) {
                     last_music_ms = now_ms;
                     const std::string act = pending_music.action;
                     pending_music.clear();
@@ -1225,8 +1229,10 @@ void WakeWordEngine::worker_loop() {
                             const bool is_stop = (cur_cfg.quick_music_commands && music_active && is_voice_stop_keyword(hit));
                             if (is_next || is_prev || is_pause || is_louder || is_quieter || is_stop) {
                                 const bool is_vol = is_louder || is_quieter;
-                                const int64_t cooldown_ms = is_vol ? 700 : 1500;
-                                const int max_frames = (is_next_s || is_prev) ? 35 : (is_stop ? 18 : (is_quieter ? 32 : 26));
+                                const int64_t cooldown_ms = is_vol ? 550 : 1500;
+                                const int max_frames = (is_next_s || is_prev) ? 35 : (is_stop ? 18 : (is_quieter ? 34 : 26));
+                                const int min_gap = is_quieter ? 3 : 5;
+                                const bool allow_sib = is_quieter;
                                 const std::string action = is_next ? "next"
                                     : (is_prev ? "prev"
                                     : (is_pause ? "pause"
@@ -1237,19 +1243,23 @@ void WakeWordEngine::worker_loop() {
                                     now_ms - keyword_cooldown.name_ms >= 2400 &&
                                     now_ms - last_music_ms >= cooldown_ms &&
                                     worker_generation == queue_generation_.load() && !paused_ && running_) {
-                                    if (address.isolated_music_word(is_next_s, max_frames)) {
+                                    if (address.isolated_music_word(is_next_s, max_frames, min_gap, allow_sib)) {
                                         pending_music.clear();
                                         last_music_ms = now_ms;
                                         LOGI("WakeWord", "Quick music command: %s", action.c_str());
                                         music_cb_(action);
-                                    } else if (address.music_word_still_trailing(max_frames)) {
+                                    } else if (address.music_word_still_trailing(max_frames, min_gap)) {
                                         // KWS emitted on the word's trailing syllable (begin < 3); wait up to
-                                        // ~224 ms to confirm post-word silence rather than silently dropping it.
+                                        // ~320 ms to confirm post-word silence rather than silently dropping it.
                                         pending_music.action = action;
                                         pending_music.require_s_onset = is_next_s;
                                         pending_music.max_frames = max_frames;
+                                        pending_music.min_gap = min_gap;
+                                        pending_music.allow_sibilant_only = allow_sib;
                                         pending_music.cooldown_ms = cooldown_ms;
-                                        pending_music.frames_left = 7;
+                                        pending_music.frames_left = is_quieter ? 10 : 7;
+                                    } else {
+                                        LOGI("WakeWord", "Quick music filtered: %s (not isolated)", action.c_str());
                                     }
                                 }
                                 // This result must never open the assistant, even if filtered.

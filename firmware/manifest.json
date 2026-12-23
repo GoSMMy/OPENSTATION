@@ -1,46 +1,46 @@
 {
   "name": "OpenStation Max",
   "device": "yandexstation_2",
-  "version": "2.0.28",
+  "version": "2.0.29",
   "autonomous": true,
-  "changelog": "OpenStation Max 2.0.28 — плагин «Стереопара» (LAN UDP L/R, задержка, синхронизация громкости); отдельный агент таймеров и будильников (timers) с мгновенной отменой единственного таймера без уточнений; PR #40: F_ckCensor для Яндекс Музыки (восстановление альбомов, настройки в «Плагинах»); PR #37: Pulsar — опциональный выбор ближайшей станции для Wyoming (UDP 6054); Issue #39: CaptureFrameSource enum, убран ложный SDK28 HDMI fallback и добавлен регрессионный тест; Issue #41: поддержка Zigbee-диммера Tuya TS0601 (_TZE284_nero8pii); фикс краша SIGSEGV при «включи на ютубе» в тишине; фикс ChatGPT OAuth Realtime (api.openai.com/v1/realtime/client_secrets) и OpenAI web_search gpt-6-sol с fallback на Gemini и российские RSS (Lenta/РИА/ТАСС); шаг громкости пульта по умолчанию = 1 деление; отдельная громкость голоса ассистента через per-TTS усиление без скачков музыки; фикс постоянного приглушения при Wyoming alwaysStream + локальный KWS; фикс Cloud STT HTTP 404 (цепочка моделей Gemini); улучшено распознавание «тише» без имени и восстановление имени «Алиса»; улучшена калибровка Dual-Sweep f64; исправлена вёрстка плеера на мобильных браузерах и Z Fold 2; опция отключения кольца в режиме сна/не беспокоить.",
-  "buildTimeUtc": "2026-12-23T05:35:07Z",
+  "changelog": "OpenStation Max 2.0.29 — фикс HDMI и спама /api/logs на ревизиях с Binder-ответом 0x73622a85 (sb*) на tx 50 (авто-fallback на tx 52 + троттлинг лога 60 с); фикс отмены единственного активного таймера («удали его, пожалуйста», «отменим»); улучшено распознавание «тише» на фоне громкой музыки (и добавлен лог отфильтрованных команд); пульт в веб-панели и приложении теперь управляет громкостью и треками напрямую при играющей музыке + отступ снизу под мини-плеер на мобильных; «хватит» теперь работает как «стоп» (останавливает звонок, иначе музыку); фикс продолжения диалога на 1 сек (без раздувания до 4 с); ускорен голосовой перезапуск демона (1.8 с, сохранение boot.log); улучшена диагностика radar-map в плагине alerts (BOM/HTML/пустой ответ); устранена рассинхронизация city и lat/lon при смене города или autoDetect; аппаратные кнопки громкости телефона в OpenStation Mobile 1.0.4 регулируют громкость колонки.",
+  "buildTimeUtc": "2026-12-23T11:41:52Z",
   "files": {
     "daemon": {
       "fileName": "openstationd",
-      "size": 14738320,
-      "sha256": "ed1e6c415222a84ec183fa7b8310bd89b66c1aa0b46491640914f41f63fd1edd",
-      "url": "https://github.com/Olegu621/OPENSTATION/releases/download/v2.0.28/openstationd"
+      "size": 14753872,
+      "sha256": "37be2669f0ea5897808a10d532269de2f54126fef50152ee666b947ec5e4fb6c",
+      "url": "https://github.com/Olegu621/OPENSTATION/releases/download/v2.0.29/openstationd"
     },
     "bootlogod": {
       "fileName": "bootlogod",
       "size": 672128,
       "sha256": "72340c7336b621b9d30aad82488745869b24f0c79fa384ffbf09f16b0970f1e2",
-      "url": "https://github.com/Olegu621/OPENSTATION/releases/download/v2.0.28/bootlogod"
+      "url": "https://github.com/Olegu621/OPENSTATION/releases/download/v2.0.29/bootlogod"
     },
     "launcher": {
       "fileName": "OpenStationLauncher.apk",
       "size": 30602336,
-      "sha256": "7643d320915711c1b45ac79896ad885a1694ed911413fb2d50cf93e406362bb6",
-      "url": "https://github.com/Olegu621/OPENSTATION/releases/download/v2.0.28/OpenStationLauncher.apk"
+      "sha256": "e4c2043a09d7d148e7f91b3445df818570d8633c6124c50daee5c610a704c091",
+      "url": "https://github.com/Olegu621/OPENSTATION/releases/download/v2.0.29/OpenStationLauncher.apk"
     },
     "ime": {
       "fileName": "OpenStationIME.apk",
       "size": 875975,
       "sha256": "2f4973d10704ebbddce6be8efffa18b14ee9b4b24385290db51af42e491249bd",
-      "url": "https://github.com/Olegu621/OPENSTATION/releases/download/v2.0.28/OpenStationIME.apk"
+      "url": "https://github.com/Olegu621/OPENSTATION/releases/download/v2.0.29/OpenStationIME.apk"
     },
     "bootanimation": {
       "fileName": "bootanimation.zip",
       "size": 6709382,
       "sha256": "8fa9b41c8cefc5597c87f4bec33eb7dfa6889fea0b9a327ae6c8a3b4aa8c0b86",
-      "url": "https://github.com/Olegu621/OPENSTATION/releases/download/v2.0.28/bootanimation.zip"
+      "url": "https://github.com/Olegu621/OPENSTATION/releases/download/v2.0.29/bootanimation.zip"
     },
     "bootlogo": {
       "fileName": "logo.img",
       "size": 2252608,
       "sha256": "349bfd8074c83e7ddc8ef51bc88b9d3d93a3118871e1442866f1e82f17ffc444",
-      "url": "https://github.com/Olegu621/OPENSTATION/releases/download/v2.0.28/logo.img"
+      "url": "https://github.com/Olegu621/OPENSTATION/releases/download/v2.0.29/logo.img"
     }
   }
 }

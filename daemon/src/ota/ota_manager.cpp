@@ -2,6 +2,7 @@
 #include "ota/apk_path.hpp"
 #include "ota/ota_health.hpp"
 #include "ota/ota_trial.hpp"
+#include "platform/device_profile.hpp"
 #include "net/http_client.hpp"
 #include "system/station_helpers.hpp"
 #include "utils/logger.hpp"
@@ -1387,7 +1388,7 @@ bool OtaManager::fetch_and_parse_manifest(std::string& out_err) {
     }
 
     std::string dev = mv.get("device") ? mv.get("device")->as_str("") : "";
-    if (dev != "yandexstation_2") {
+    if (!platform::is_manifest_device_allowed(dev)) {
         out_err = "Манифест для другого устройства (" + dev + ")";
         return false;
     }

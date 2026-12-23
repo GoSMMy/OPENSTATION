@@ -5,13 +5,14 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-if(ANDROID)
+if(ANDROID OR OPENSTATION_PLATFORM_MIDI)
     set(_default_build_tests OFF)
 else()
     set(_default_build_tests ON)
 endif()
 option(OPENSTATION_BUILD_TESTS "Build daemon unit tests and register with CTest" ${_default_build_tests})
 option(OPENSTATION_ENABLE_SANITIZERS "Enable ASan + UBSan on unit tests" OFF)
+option(OPENSTATION_PLATFORM_MIDI "Build native Linux aarch64 daemon for Yandex Station Midi (YNDX-00054 / cucumber)" OFF)
 
 # Static MbedTLS 3.6.7 for TLS/WSS voice clients (Gemini Live, OpenAI Realtime) and HTTP
 set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
@@ -41,7 +42,7 @@ if(OPENSTATION_BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
         "-include" "${CMAKE_CURRENT_SOURCE_DIR}/tests/webrtc_portable.h")
 endif()
 
-if(ANDROID)
+if(ANDROID OR OPENSTATION_PLATFORM_MIDI)
     # Generate embedded Web UI C++ header from daemon/web_ui/
     set(WEB_UI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/web_ui")
     set(WEB_ASSETS_HDR "${CMAKE_CURRENT_BINARY_DIR}/generated/web_assets.hpp")
@@ -140,6 +141,12 @@ if(ANDROID)
         -Wl,--gc-sections
     )
 
+    if(OPENSTATION_PLATFORM_MIDI)
+        target_compile_definitions(openstationd PRIVATE OPENSTATION_PLATFORM_MIDI=1)
+        target_link_libraries(openstationd PRIVATE pthread)
+        target_link_options(openstationd PRIVATE -static)
+    endif()
+
     target_link_libraries(openstationd PRIVATE
         mbedtls
         mbedx509
@@ -149,6 +156,7 @@ if(ANDROID)
         m
     )
 
+    if(ANDROID)
     add_executable(openstation_bootlogod
         bootlogod/bootlogod.cpp
     )
@@ -173,6 +181,7 @@ if(ANDROID)
     target_link_libraries(openstation_bootlogod PRIVATE
         m
     )
+    endif()
 endif()
 
 if(OPENSTATION_BUILD_TESTS)
@@ -357,7 +366,7 @@ if(OPENSTATION_BUILD_TESTS)
         )
         target_link_libraries(webrtc_apm_filter_test PRIVATE webrtc_apm m)
 
-        if(ANDROID)
+        if(ANDROID OR OPENSTATION_PLATFORM_MIDI)
             openstation_add_test(audio_capture_test
                 tests/audio_capture_test.cpp
                 src/hw/audio_engine.cpp

@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.util.Base64
 import android.util.Log
+import android.view.KeyEvent
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -893,6 +894,17 @@ class MainActivity : Activity(), StationTransportManager.Listener {
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if ((keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            transport.snapshot().isConnected
+        ) {
+            val action = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) "vol_up" else "vol_down"
+            transport.sendWsText(JSONObject().put("cmd", "key").put("action", action).toString())
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onBackPressed() {

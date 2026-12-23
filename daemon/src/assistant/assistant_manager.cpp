@@ -2254,7 +2254,7 @@ bool AssistantManager::route_turn(uint64_t sid, TriggerSource& src, std::string&
                 } else if (!deepseek_stt && !whisper_stt && !cb_.transcribe_audio && !(oauth_logged && cb_.transcribe_oauth_audio)) {
                     answer="Облачное распознавание речи недоступно.";
                 } else {
-                    const int fu_ms = std::clamp(cfg.follow_up_sec, 2, 10) * 1000;
+                    const int fu_ms = std::clamp(cfg.follow_up_sec, 1, 10) * 1000;
                     std::vector<int16_t> pcm = capture_voice_for_chat(src, auto_followup, fu_ms, cfg.vad_silence_ms);
                     if (session_abort_ || !running_ || mic_muted_) return true;
                     if (pcm.empty()) {
@@ -3630,7 +3630,8 @@ void AssistantManager::run_turn(uint64_t sid, TriggerSource src, std::string ini
                     bool invalid_alert = false;
                     if (name == "manage_timer" && (action == "cancel" || action == "stop")) {
                         const auto* target = args.get("target");
-                        const auto alert = alert_request(request, target ? target->as_str() : "", action == "stop", wake_name);
+                        const size_t active_timers = cb_.active_timer_count ? cb_.active_timer_count() : 0;
+                        const auto alert = alert_request(request, target ? target->as_str() : "", action == "stop", wake_name, active_timers);
                         invalid_alert = !alert.valid || (target && !target->is_str()) ||
                                         (action == "cancel" && request.empty());
                         // Always override provider-supplied private fields.

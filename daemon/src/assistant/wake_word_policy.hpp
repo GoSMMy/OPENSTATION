@@ -179,7 +179,8 @@ struct WakeAddressHistory {
         return fg_thr;
     }
 
-    bool isolated_music_word(bool require_s_onset, int max_frames) const {
+    bool isolated_music_word(bool require_s_onset, int max_frames,
+                             int min_gap = 5, bool allow_sibilant_only = false) const {
         if (count <= 0) return false;
         const float fg_thr = music_foreground_threshold();
         const auto foreground = [fg_thr](const Frame& f) {
@@ -187,16 +188,19 @@ struct WakeAddressHistory {
         };
         int begin = 0;
         while (begin < count && !foreground(ago(begin))) ++begin;
-        if (begin < 3 || begin > 30 || begin == count) return false;
+        if (begin < (allow_sibilant_only ? 2 : 3) || begin > (allow_sibilant_only ? 32 : 30) || begin == count) return false;
         int voiced = 0, sibilant_fg = 0, gap = 0;
         for (int i = begin; i < count; ++i) {
             const auto& f = ago(i);
             if (!foreground(f)) {
-                if (++gap < 5) continue;
+                if (++gap < min_gap) continue;
                 // Over loud music + VQE at high mic_sensitivity, crisp short commands
                 // ("тише", "стоп") may retain only 1-2 Silero-voiced vowel frames alongside
                 // strong sibilance, whereas pure unvoiced music thumps have voiced == 0.
-                if (voiced < 2 && !(voiced >= 1 && sibilant_fg >= 1)) return false;
+                const bool voice_ok = (voiced >= 2) ||
+                                      (voiced >= 1 && sibilant_fg >= 1) ||
+                                      (allow_sibilant_only && (voiced >= 1 || sibilant_fg >= 2));
+                if (!voice_ok) return false;
                 // Both forms of "следующая" start with /s/. A vowel lasting
                 // >=96 ms before that consonant suggests a connected phrase.
                 // A band-limited microphone may miss /s/ altogether.
@@ -221,7 +225,7 @@ struct WakeAddressHistory {
     // True when a KWS quick-command hit fired on the word's trailing syllable (begin < 3)
     // while a valid isolated onset exists before it — caller should wait a few 32 ms frames
     // to confirm trailing silence instead of immediately discarding the command.
-    bool music_word_still_trailing(int max_frames) const {
+    bool music_word_still_trailing(int max_frames, int min_gap = 5) const {
         if (count <= 0) return false;
         const float fg_thr = music_foreground_threshold();
         const auto foreground = [fg_thr](const Frame& f) {
@@ -233,7 +237,7 @@ struct WakeAddressHistory {
         int gap = 0;
         for (int i = begin; i < count; ++i) {
             if (!foreground(ago(i))) {
-                if (++gap >= 5) return true;
+                if (++gap >= min_gap) return true;
             } else {
                 if (i - begin >= max_frames) return false;
                 gap = 0;

@@ -282,9 +282,41 @@ bool AlertsPlugin::fetch_json(const std::string& url, json::Value& out, std::str
         status = r.error.empty() ? ("HTTP " + std::to_string(r.status_code)) : r.error;
         return false;
     }
+    std::string body = r.body;
+    // Strip UTF-8 BOM if present.
+    if (body.size() >= 3 && static_cast<unsigned char>(body[0]) == 0xEF &&
+        static_cast<unsigned char>(body[1]) == 0xBB && static_cast<unsigned char>(body[2]) == 0xBF) {
+        body.erase(0, 3);
+    }
+    size_t first = body.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        status = "пустой ответ";
+        return false;
+    }
     json::Value parsed;
-    if (!json::Parser::parse(r.body, parsed)) {
-        status = "ошибка JSON";
+    if (!json::Parser::parse(body, parsed)) {
+        const char ch = body[first];
+        if (ch == '<') {
+            status = "сайт недоступен (HTML/блокировка)";
+        } else {
+            status = "ошибка JSON (" + std::to_string(body.size()) + " Б)";
+        }
+        static std::mutex s_err_mu;
+        static std::string s_last_err;
+        static int64_t s_last_log_ms = 0;
+        const int64_t now = now_ms();
+        bool do_log = false;
+        {
+            std::lock_guard<std::mutex> lk(s_err_mu);
+            if (status != s_last_err || now - s_last_log_ms > 300000) {
+                s_last_err = status;
+                s_last_log_ms = now;
+                do_log = true;
+            }
+        }
+        if (do_log) {
+            LOGW("Alerts", "Fetch %s failed: %s (HTTP %d)", url.c_str(), status.c_str(), r.status_code);
+        }
         return false;
     }
     out = std::move(parsed);

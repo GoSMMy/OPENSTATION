@@ -1944,7 +1944,7 @@ body.offline .content { opacity: 0.45; pointer-events: none; }
 @media (max-width: 760px) {
   .sidebar, .hide-mobile, .mini-side { display: none !important; }
   .only-mobile { display: inline-flex !important; }
-  .main { padding-bottom: calc(146px + env(safe-area-inset-bottom)); }
+  .main { padding-bottom: calc(184px + env(safe-area-inset-bottom)); }
   .appbar {
     padding: 10px 14px;
     gap: 6px;
